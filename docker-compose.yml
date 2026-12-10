@@ -1,0 +1,44 @@
+# The local email server: `docker compose up -d --build`, then
+#   web inbox  http://127.0.0.1:8025/
+#   HTTP API   http://127.0.0.1:8025/api   (reference at /docs)
+#   MCP        http://127.0.0.1:8025/mcp
+#   SMTP       127.0.0.1:1025              (no TLS, no login)
+#
+# Both ports are published on loopback only: the server has no authentication,
+# so it must not be reachable from another machine. Another container reaches
+# it by service name on a shared network: SMTP `email:1025`, HTTP `email:8025`.
+
+services:
+  email:
+    build: .
+    image: email:local
+    restart: unless-stopped
+    environment:
+      EMAIL_DOMAIN: ${EMAIL_DOMAIN:-fleet.test}
+      EMAIL_DEFAULT_SENDER: ${EMAIL_DEFAULT_SENDER:-}
+      EMAIL_ALLOWED_HOSTS: ${EMAIL_ALLOWED_HOSTS:-}
+      EMAIL_MAX_MESSAGE_BYTES: ${EMAIL_MAX_MESSAGE_BYTES:-}
+      EMAIL_MAX_RECIPIENTS: ${EMAIL_MAX_RECIPIENTS:-}
+      EMAIL_MAX_MESSAGES: ${EMAIL_MAX_MESSAGES:-}
+      EMAIL_MAX_WAIT_SECONDS: ${EMAIL_MAX_WAIT_SECONDS:-}
+    ports:
+      - "127.0.0.1:${EMAIL_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${EMAIL_HTTP_PORT:-8025}:8025"
+    volumes:
+      - email-data:/data
+    healthcheck:
+      test: ["CMD", "fleetmail", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  email-data:

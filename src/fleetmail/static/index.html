@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local email</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <h1>Local email</h1>
+      <p class="status" id="status" aria-live="polite">Connecting…</p>
+      <button type="button" id="compose-open" class="primary">Compose</button>
+    </header>
+
+    <main class="panes">
+      <nav class="pane mailboxes" aria-label="Mailboxes">
+        <h2>Mailboxes</h2>
+        <ul id="mailboxes"></ul>
+      </nav>
+
+      <section class="pane list" aria-label="Messages">
+        <div class="list-head">
+          <h2 id="list-title">All mail</h2>
+          <label class="search">
+            <span class="visually-hidden">Search messages</span>
+            <input type="search" id="search" placeholder="Search" autocomplete="off" />
+          </label>
+        </div>
+        <ul id="messages"></ul>
+        <p class="empty" id="list-empty" hidden></p>
+      </section>
+
+      <article class="pane reader" aria-label="Message" id="reader">
+        <p class="empty" id="reader-empty">Select a message to read it.</p>
+        <div id="reader-body" hidden>
+          <h2 id="m-subject"></h2>
+          <dl class="meta">
+            <dt>From</dt>
+            <dd id="m-from"></dd>
+            <dt>To</dt>
+            <dd id="m-to"></dd>
+            <dt class="cc-row">Cc</dt>
+            <dd class="cc-row" id="m-cc"></dd>
+            <dt>Mailbox</dt>
+            <dd id="m-mailbox"></dd>
+            <dt>Received</dt>
+            <dd id="m-received"></dd>
+          </dl>
+          <div class="actions">
+            <button type="button" id="m-reply">Reply</button>
+            <button type="button" id="m-unread">Mark unread</button>
+            <button type="button" id="m-html" hidden>Show HTML</button>
+            <a id="m-raw" target="_blank" rel="noopener noreferrer">Raw</a>
+            <button type="button" id="m-delete" class="danger">Delete</button>
+          </div>
+          <pre class="text" id="m-text"></pre>
+          <iframe id="m-frame" title="HTML body of the message" sandbox hidden></iframe>
+          <ul class="attachments" id="m-attachments"></ul>
+        </div>
+      </article>
+    </main>
+
+    <dialog id="compose">
+      <form id="compose-form" method="dialog">
+        <h2 id="compose-title">New message</h2>
+        <label>From <input name="from" id="c-from" autocomplete="off" required /></label>
+        <label>To <input name="to" id="c-to" autocomplete="off" required placeholder="claude@fleet.test, ops" /></label>
+        <label>Subject <input name="subject" id="c-subject" autocomplete="off" /></label>
+        <label>Message <textarea name="text" id="c-text" rows="9"></textarea></label>
+        <p class="error" id="c-error" role="alert" hidden></p>
+        <p class="note">Delivered to local mailboxes only. This server never sends mail to the internet.</p>
+        <div class="actions">
+          <button type="button" id="compose-cancel">Cancel</button>
+          <button type="submit" class="primary" id="compose-send">Send</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

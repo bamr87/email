@@ -1,0 +1,23 @@
+# OS / editors
+.DS_Store
+*.swp
+.idea/
+
+# env & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# the mail store of a server run from the checkout
+data/

@@ -1,0 +1,408 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --line: #d9dde3;
+  --text: #1b1f24;
+  --muted: #5b6470;
+  --accent: #1f5fd1;
+  --accent-text: #ffffff;
+  --selected: #e6eefc;
+  --danger: #b3261e;
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171b;
+    --surface: #1c2026;
+    --line: #313843;
+    --text: #e7eaee;
+    --muted: #a0a9b6;
+    --accent: #7aa7ff;
+    --accent-text: #0d1420;
+    --selected: #253452;
+    --danger: #ff8a80;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.bar h1 {
+  font-size: 1.05rem;
+}
+
+.status {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.87rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(11rem, 15rem) minmax(16rem, 24rem) minmax(0, 1fr);
+}
+
+.pane {
+  min-width: 0;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.pane:last-child {
+  border-right: 0;
+}
+
+.pane > h2,
+.list-head {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.list-head h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search input {
+  width: 9rem;
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mailboxes button,
+#messages button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0.55rem 0.9rem;
+  cursor: pointer;
+}
+
+.mailboxes button {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.mailboxes .address {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mailboxes .count {
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.mailboxes button:hover,
+#messages button:hover {
+  background: var(--bg);
+}
+
+.mailboxes button[aria-current="true"],
+#messages button[aria-current="true"] {
+  background: var(--selected);
+}
+
+#messages .line {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+#messages .from {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#messages .when {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+#messages .subject,
+#messages .preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#messages .preview {
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+
+#messages .box {
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#messages .unread .from,
+#messages .unread .subject {
+  font-weight: 650;
+}
+
+.reader {
+  padding: 1rem 1.2rem;
+}
+
+.reader h2 {
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.15rem 0.8rem;
+  margin: 0.8rem 0;
+  font-size: 0.9rem;
+}
+
+.meta dt {
+  color: var(--muted);
+}
+
+.meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.8rem 0;
+}
+
+button,
+.actions a,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 0.35rem 0.7rem;
+}
+
+button,
+.actions a {
+  cursor: pointer;
+  text-decoration: none;
+}
+
+button:hover,
+.actions a:hover {
+  border-color: var(--muted);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.danger {
+  color: var(--danger);
+  margin-left: auto;
+}
+
+.text {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  font: 0.92rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+iframe {
+  width: 100%;
+  height: 60vh;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.attachments {
+  margin-top: 0.8rem;
+}
+
+.attachments li {
+  padding: 0.2rem 0;
+}
+
+.attachments a {
+  color: var(--accent);
+}
+
+.empty,
+.note {
+  color: var(--muted);
+  padding: 0.9rem;
+  margin: 0;
+}
+
+.note {
+  padding: 0;
+  font-size: 0.87rem;
+}
+
+.error {
+  color: var(--danger);
+  margin: 0;
+}
+
+dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 1.1rem 1.2rem;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+dialog form {
+  display: grid;
+  gap: 0.7rem;
+}
+
+dialog label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+
+dialog input,
+dialog textarea {
+  width: 100%;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+dialog input[readonly] {
+  background: var(--bg);
+  color: var(--muted);
+}
+
+dialog .actions {
+  justify-content: flex-end;
+  margin: 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 860px) {
+  body {
+    height: auto;
+  }
+
+  .panes {
+    grid-template-columns: 1fr;
+  }
+
+  .pane {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    max-height: 60vh;
+  }
+
+  .reader {
+    max-height: none;
+  }
+}

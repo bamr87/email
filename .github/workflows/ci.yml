@@ -1,0 +1,44 @@
+name: CI
+
+# A thin caller of the fleet's one shared CI gate,
+# bamr87/bamr87/.github/workflows/standard-ci.yml (the same gate
+# templates/standard-ci/ seeds). Don't edit the logic here; change it once in
+# the hub. Pinned to the floating major tag, never a branch.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: bamr87/bamr87/.github/workflows/standard-ci.yml@v2
+    with:
+      python-extras: dev
+    secrets: inherit
+
+  # The shared gate tests the Python package; this proves the thing people
+  # actually run: the image builds, starts healthy as its unprivileged user on
+  # a read-only filesystem, and carries a message from SMTP to the API.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and start
+        run: docker compose up -d --build --wait --wait-timeout 120
+      - name: Smoke test
+        run: python3 tools/smoke.py
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color
+      - name: Stop
+        if: always()
+        run: docker compose down -v
