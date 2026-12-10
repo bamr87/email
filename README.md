@@ -135,7 +135,7 @@ Every setting is an environment variable with a working default; [`.env.example`
 | `EMAIL_HTTP_PORT` | `8025` | Host port for the web inbox, the API and MCP (published on `127.0.0.1`) |
 | `EMAIL_DOMAIN` | `fleet.test` | The domain a bare name gets, and the server's own name |
 | `EMAIL_DEFAULT_SENDER` | `agent@<domain>` | The sender when an API or MCP caller names none |
-| `EMAIL_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1],email,host.docker.internal` | Host names the HTTP side answers to; `*` switches the check off |
+| `EMAIL_ALLOWED_HOSTS` | (none) | Extra host names the HTTP side answers to, besides `localhost`, `127.0.0.1`, `email` and `host.docker.internal`; `*` switches the check off |
 | `EMAIL_MAX_MESSAGE_BYTES` | `10485760` | Largest message accepted |
 | `EMAIL_MAX_RECIPIENTS` | `100` | Most recipients of one message |
 | `EMAIL_MAX_MESSAGES` | `5000` | Retention: the oldest messages beyond this are dropped |
@@ -166,7 +166,7 @@ This is a development server for one machine. Know what it does and does not pro
 
 - **No relay.** There is no code path that opens an outgoing SMTP connection.
 - **No authentication.** Anyone who can reach the ports can read and send all mail. Compose publishes both ports on `127.0.0.1` only; do not publish them on another interface or put the server on a network you do not trust.
-- **Host check.** The HTTP side refuses a request whose `Host` is not in `EMAIL_ALLOWED_HOSTS`, which stops a web page from reading your mail through DNS rebinding.
+- **Host check.** The HTTP side refuses a request whose `Host` is not a name it knows (the four built in, plus `EMAIL_ALLOWED_HOSTS`), which stops a web page from reading your mail through DNS rebinding.
 - **Email content is untrusted.** The web inbox shows message text as text; an HTML body is shown only on request, in a sandboxed frame that cannot run scripts or load anything. Attachments are always downloads. MCP results label message content as untrusted data.
 - **Limits.** Message size, recipients per message, stored messages and wait time are all capped (see [Configuration](#configuration)).
 - **The container** runs as an unprivileged user with a read-only root filesystem and no capabilities.

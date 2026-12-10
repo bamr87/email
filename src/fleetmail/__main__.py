@@ -39,6 +39,21 @@ def healthcheck(settings: Settings) -> int:
     return 0
 
 
+class _NoHealthChecks(logging.Filter):
+    """Keep the container's own health check (every 15 s) out of the access log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args  # uvicorn.access: (client, method, path, http version, status)
+        return not (isinstance(args, tuple) and len(args) >= 3 and str(args[2]).startswith("/healthz"))
+
+
+def _quiet_logs() -> None:
+    logging.getLogger("uvicorn.access").addFilter(_NoHealthChecks())
+    # Per-connection and per-request chatter; warnings and errors still show.
+    logging.getLogger("mail.log").setLevel(logging.WARNING)
+    logging.getLogger("mcp.server.streamable_http").setLevel(logging.WARNING)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="fleetmail",
@@ -65,7 +80,15 @@ def main(argv: list[str] | None = None) -> int:
         "fleetmail %s: SMTP on %s:%d, HTTP on %s:%d (web inbox /, API /api, MCP /mcp), domain %s, no relay",
         __version__, settings.smtp_host, settings.smtp_port, settings.http_host, settings.http_port, settings.domain,
     )  # fmt: skip
-    uvicorn.run(create_app(settings), host=settings.http_host, port=settings.http_port, log_level="info")
+    _quiet_logs()
+    uvicorn.run(
+        create_app(settings),
+        host=settings.http_host,
+        port=settings.http_port,
+        log_level="info",
+        # A caller blocked in a long wait must not hold a shutdown open.
+        timeout_graceful_shutdown=5,
+    )
     return 0
 
 
