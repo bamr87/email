@@ -28,23 +28,21 @@ Two properties shape everything else:
 ## The host on Azure
 
 ```mermaid
-flowchart LR
+flowchart TB
   sender["Another mail server<br/>Gmail, for one"]
   operator["The operator's machine<br/>deploy.sh, a browser, an agent"]
 
-  subgraph azure["Azure subscription"]
-    subgraph rg["Resource group rg-email-prod, westus2"]
-      ip["ip-email-prod<br/>fixed public IPv4 address"]
-      nsg{"nsg-email-prod<br/>the firewall"}
-      budget["budget-email-prod<br/>warns the owners"]
-      subgraph vm["vm-email-prod: Ubuntu with Docker"]
-        sshd["SSH<br/>port 22"]
-        subgraph container["The server's container"]
-          door["Internet door<br/>host port 25"]
-          service["MailService"]
-          store[("SQLite<br/>/data/email.db")]
-          http["API, MCP, web inbox<br/>127.0.0.1:8025"]
-        end
+  subgraph rg["Azure: resource group rg-email-prod, westus2"]
+    ip["ip-email-prod<br/>fixed public IPv4 address"]
+    nsg{"nsg-email-prod<br/>the firewall"}
+    budget["budget-email-prod<br/>warns the owners"]
+    subgraph vm["vm-email-prod: Ubuntu with Docker"]
+      sshd["SSH<br/>port 22"]
+      subgraph container["The server's container"]
+        door["Internet door<br/>host port 25"]
+        http["API, MCP, web inbox<br/>127.0.0.1:8025"]
+        service["MailService"]
+        store[("SQLite<br/>/data/email.db")]
       end
     end
   end
@@ -54,10 +52,10 @@ flowchart LR
   ip --> nsg
   nsg -- "25 from anyone" --> door
   nsg -- "22 from the operator only" --> sshd
+  sshd -. "tunnel" .-> http
   door --> service
   http --> service
   service --> store
-  sshd -. "tunnel" .-> http
 ```
 
 Everything is in one resource group that holds nothing else, so deleting the group removes all of it and ends every cost.
