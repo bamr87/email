@@ -133,7 +133,7 @@ Off by default. The server has a second SMTP listener, the internet door, that o
 
 You need a domain whose DNS you control, and a host with a public IPv4 address that the internet can reach on port 25. Many home connections cannot be reached there, because the provider blocks the port; a small cloud VM can.
 
-[`infra/`](infra/README.md) creates such a host for you, a small Azure VM at about $14 a month, starts the server on it and prints the two records below: `infra/deploy.sh` shows the plan, `infra/deploy.sh --apply` carries it out. To use a host of your own instead:
+[`infra/`](infra/README.md) creates such a host for you, a small Azure VM at about $14 a month declared in Bicep, starts the server on it and prints the two records below: `infra/deploy.sh` shows the plan, `infra/deploy.sh --apply` carries it out. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) draws it. To use a host of your own instead:
 
 1. On that host, start the server with the door open:
 

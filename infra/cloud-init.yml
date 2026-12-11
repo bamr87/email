@@ -1,5 +1,5 @@
 #cloud-config
-# First boot of the email host, on any cloud's Ubuntu image: Docker, swap and
+# First boot of the email host (infra/azure/host.bicep): Docker, swap and
 # a cap on container logs. Nothing about the server itself is here. A cloud
 # does not let a machine's first-boot data change once the machine exists, so
 # the server (which version, which domain) is put on the host afterwards by

@@ -53,27 +53,22 @@ jobs:
         if: always()
         run: docker compose down -v
 
-  # The host's infrastructure (infra/README.md). CI checks that it is well
-  # formed and never plans or applies it: it holds no cloud credential.
+  # The host's infrastructure (infra/README.md). CI checks that the Bicep
+  # compiles without a warning and never plans or deploys it: it holds no
+  # Azure credential.
   infra:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: opentofu/setup-opentofu@v2
-        with:
-          tofu_wrapper: false
-      - name: Format
-        run: tofu fmt -check -recursive -diff infra
-      - name: Initialise and validate each root module
+      # The runner's az CLI fetches the newest Bicep CLI on first use.
+      - name: Build and lint the Bicep
         run: |
           set -euo pipefail
-          for dir in infra/*/; do
-            [ -f "${dir}main.tf" ] || continue
-            echo "::group::${dir}"
-            tofu -chdir="$dir" init -backend=false -input=false
-            tofu -chdir="$dir" validate
-            echo "::endgroup::"
-          done
+          az bicep build --file infra/azure/main.bicep --stdout 2>build.log >/dev/null || { cat build.log; exit 1; }
+          az bicep lint --file infra/azure/main.bicep 2>>build.log >/dev/null || { cat build.log; exit 1; }
+          cat build.log
+          # A diagnostic reads "<file>(<line>,<column>) : Warning <rule>: <text>".
+          if grep -Eq '\) : (Warning|Error) ' build.log; then exit 1; fi
       - name: Lint the scripts
         run: shellcheck infra/deploy.sh infra/host-up.sh

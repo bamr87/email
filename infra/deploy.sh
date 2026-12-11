@@ -1,32 +1,31 @@
 #!/usr/bin/env bash
 # ============================================================================
-# infra/deploy.sh — the email server's host in a cloud (infra/<provider>/, in
-# OpenTofu) and the server on it. Run by whoever owns the cloud account, signed
-# in as themselves; CI never runs it (ci.yml only validates the modules).
+# infra/deploy.sh — the email server's host on Azure (infra/azure/, in Bicep)
+# and the server on it. Run by whoever owns the Azure subscription, signed in
+# as themselves (az login); CI never runs it (ci.yml only builds the Bicep).
 #
-#   infra/deploy.sh             # plan: what would change in the cloud; saved for --apply
-#   infra/deploy.sh --apply     # apply exactly that plan, then start the server on the host
+#   infra/deploy.sh             # plan: what would change in Azure (a what-if); saved for --apply
+#   infra/deploy.sh --apply     # deploy exactly what that plan showed, then start the server on the host
 #   infra/deploy.sh --update    # only restart the server: a new version, or a changed server.env
 #   infra/deploy.sh --check     # does the door answer, and does DNS point at it
 #   infra/deploy.sh --tunnel    # the host's inbox, API and MCP on http://127.0.0.1:8025
 #   infra/deploy.sh --destroy   # plan removing everything; --apply then removes it
 #
 #   --ref REF        the branch, tag or commit the host runs (default: main)
-#   --env ENV        which instance: prod (default) or dev; each has its own state
-#   --provider NAME  which cloud: azure (default, and the only root so far)
 #
-# Inputs: infra/<provider>/<env>.tfvars (region, size, budget) and
+# Inputs: infra/azure/parameters.json (region, names, size, budget) and
 # infra/server.env (the server's own settings), and from the environment:
 #   EMAIL_SSH_PUBLIC_KEY_FILE  the key allowed to log in (default: ~/.ssh/id_ed25519.pub, then id_rsa.pub)
 #   EMAIL_SSH_FROM             who may reach SSH, as CIDR (default: the public address of this machine)
 #   EMAIL_REPO_URL             the repository the host clones (default: https://github.com/bamr87/email)
 #   EMAIL_TUNNEL_PORT          the local port --tunnel listens on (default: 8025)
-#   EMAIL_INFRA_STATE          where state and saved plans live (default: ~/.local/state/email-infra)
+#   EMAIL_INFRA_STATE          where the saved plan lives (default: ~/.local/state/email-infra)
 #
-# --apply applies the plan the last run saved, and refuses when a module
-# changed after it or when the cloud account is another one: a change after
-# the plan needs a new plan that someone has read. State lives outside the
-# checkout, so a clone, a worktree and a fresh checkout share it.
+# A plan is the compiled template and its parameter values, saved as they were
+# when the what-if ran. --apply deploys those files, and refuses when the Bicep
+# changed after them or when another subscription is signed in: a change after
+# the plan needs a new plan that someone has read. Nothing else is kept on this
+# machine: where the host is, is asked of Azure each time.
 # ============================================================================
 set -euo pipefail
 
@@ -38,18 +37,12 @@ die() {
 
 MODE=plan
 REF=main
-ENVIRONMENT=prod
-PROVIDER=azure
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --apply | --update | --check | --tunnel | --destroy) MODE="${1#--}" ;;
-    --ref | --env | --provider)
+    --ref)
       [[ $# -ge 2 ]] || die "$1 needs a value"
-      case "$1" in
-        --ref) REF="$2" ;;
-        --env) ENVIRONMENT="$2" ;;
-        --provider) PROVIDER="$2" ;;
-      esac
+      REF="$2"
       shift
       ;;
     -h | --help)
@@ -65,15 +58,14 @@ while [[ $# -gt 0 ]]; do
 done
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DIR="$HERE/$PROVIDER"
-VARS="$DIR/$ENVIRONMENT.tfvars"
+DIR="$HERE/azure"
+TEMPLATE="$DIR/main.bicep"
+PARAMS="$DIR/parameters.json"
+FIRST_BOOT="$HERE/cloud-init.yml"
 SERVER_ENV="$HERE/server.env"
 REPO="${EMAIL_REPO_URL:-https://github.com/bamr87/email}"
-TOOL="${TOFU:-tofu}"
 
-[[ "$PROVIDER" =~ ^[a-z]+$ && -f "$DIR/main.tf" ]] || die "there is no root module for '$PROVIDER' (infra/$PROVIDER/main.tf)"
-[[ -f "$VARS" ]] || die "there is no $PROVIDER instance '$ENVIRONMENT' (infra/$PROVIDER/$ENVIRONMENT.tfvars)"
-command -v "$TOOL" >/dev/null 2>&1 || die "OpenTofu is required (brew install opentofu; https://opentofu.org/docs/intro/install/)"
+command -v az >/dev/null 2>&1 || die "the az CLI is required (https://aka.ms/azcli)"
 
 setting() { sed -n "s/^$1=//p" "$SERVER_ENV" | tail -1; }
 DOMAIN="$(setting EMAIL_DOMAIN)"
@@ -84,26 +76,22 @@ ACCEPTED="${ACCEPTED:-$DOMAIN}"
 [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "--ref takes a branch, tag or commit, got '$REF'"
 [[ "$REPO" =~ ^https://[A-Za-z0-9._/-]+$ ]] || die "EMAIL_REPO_URL must be an https:// address, got '$REPO'"
 
-STATE_DIR="${EMAIL_INFRA_STATE:-$HOME/.local/state/email-infra}"
-STATE="$STATE_DIR/$PROVIDER-$ENVIRONMENT.tfstate"
-PLAN="$STATE_DIR/$PROVIDER-$ENVIRONMENT.tfplan"
-PLANNED_FOR="$PLAN.account" # the cloud account the saved plan was made for
-export TF_DATA_DIR="$STATE_DIR/$PROVIDER-$ENVIRONMENT/.terraform"
-export TF_IN_AUTOMATION=1
+# A name is written once, in parameters.json, and read from there.
+param() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["parameters"][sys.argv[2]]["value"])' "$PARAMS" "$1"; }
+LOCATION="$(param location)"
+RG="$(param resourceGroupName)"
+NAME="$(param name)"
 
-# Sign-in, and the account everything is created in. It is never written in
-# the repository: it is whatever the person running this is signed in to.
+STATE_DIR="${EMAIL_INFRA_STATE:-$HOME/.local/state/email-infra}"
+BUILT="$STATE_DIR/$NAME.template.json"   # main.bicep, compiled when the plan was made
+GIVEN="$STATE_DIR/$NAME.parameters.json" # every parameter value the plan was made with
+PLANNED="$STATE_DIR/$NAME.plan"          # line 1: the subscription it was made for; line 2: plan or destroy
+
+# Sign-in, and the subscription everything is created in. It is never written
+# in the repository: it is whatever the person running this is signed in to.
 account() {
-  case "$PROVIDER" in
-    azure)
-      command -v az >/dev/null 2>&1 || die "the az CLI is required (https://aka.ms/azcli)"
-      ARM_SUBSCRIPTION_ID="${ARM_SUBSCRIPTION_ID:-$(az account show --query id -o tsv 2>/dev/null || true)}"
-      [[ -n "$ARM_SUBSCRIPTION_ID" ]] || die "not signed in to Azure; run: az login"
-      export ARM_SUBSCRIPTION_ID
-      ACCOUNT="$ARM_SUBSCRIPTION_ID"
-      ;;
-    *) die "no sign-in is written for '$PROVIDER' yet" ;;
-  esac
+  ACCOUNT="$(az account show --query id -o tsv 2>/dev/null || true)"
+  [[ -n "$ACCOUNT" ]] || die "not signed in to Azure; run: az login"
 }
 
 ssh_key() {
@@ -127,19 +115,29 @@ ssh_from() {
   fi
   [[ "$from" =~ ^[0-9]+(\.[0-9]+){3}(/[0-9]+)?$ ]] || die "EMAIL_SSH_FROM must be an IPv4 address or CIDR, got '$from'"
   [[ "$from" == */* ]] || from="$from/32"
+  [[ "$from" != */0 ]] || die "EMAIL_SSH_FROM must not be the whole internet: SSH reaches the inbox"
   echo "$from"
 }
 
-# A value the last apply recorded, or nothing while there is no host.
-output() {
-  [[ -f "$STATE" && -d "$TF_DATA_DIR" ]] || return 0
-  "$TOOL" -chdir="$DIR" output -raw "$1" 2>/dev/null || true
+# The start date of the budget that exists, or nothing while there is none.
+# Azure refuses a deployment that would move it, and main.bicep's default is
+# the current month, so from the second month on the existing date is passed.
+budget_start() {
+  az rest --method get --subscription "$ACCOUNT" \
+    --url "https://management.azure.com/subscriptions/${ACCOUNT}/resourceGroups/${RG}/providers/Microsoft.Consumption/budgets?api-version=2023-11-01" \
+    --query 'value[0].properties.timePeriod.startDate' -o tsv 2>/dev/null || true
 }
 
+# The host as Azure has it now. The resource group holds only this host, so
+# its one VM is the host.
 host() {
-  IP="$(output public_address)"
-  LOGIN="$(output admin_username)"
-  [[ -n "$IP" && -n "$LOGIN" ]] || die "there is no host yet; run: $0, read the plan, then: $0 --apply"
+  local found
+  account
+  found="$(az vm list --subscription "$ACCOUNT" --resource-group "$RG" --show-details \
+    --query '[0].[publicIps, osProfile.adminUsername]' -o tsv 2>/dev/null || true)"
+  IP="${found%%$'\t'*}"
+  LOGIN="${found##*$'\t'}"
+  [[ "$IP" =~ ^[0-9]+(\.[0-9]+){3}$ && -n "$LOGIN" ]] || die "there is no host yet; run: $0, read the plan, then: $0 --apply"
 }
 
 remote() { ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o ServerAliveInterval=30 "${LOGIN}@${IP}" "$@"; }
@@ -226,47 +224,70 @@ PY
 }
 
 case "$MODE" in
-  plan | destroy)
+  plan)
     account
     mkdir -p "$STATE_DIR"
-    TF_VAR_ssh_public_key="$(ssh_key)"
-    TF_VAR_ssh_source="$(ssh_from)"
-    export TF_VAR_ssh_public_key TF_VAR_ssh_source
     # A plan that fails leaves nothing an --apply could pick up.
-    rm -f "$PLAN" "$PLANNED_FOR"
-    "$TOOL" -chdir="$DIR" init -input=false -upgrade -reconfigure -backend-config="path=$STATE" >/dev/null
-    ARGS=(-input=false -var-file="$VARS" -out="$PLAN")
-    [[ "$MODE" == destroy ]] && ARGS+=(-destroy)
-    "$TOOL" -chdir="$DIR" plan "${ARGS[@]}"
-    printf '%s\n%s\n' "$ACCOUNT" "$MODE" >"$PLANNED_FOR"
+    rm -f "$BUILT" "$GIVEN" "$PLANNED"
+    KEY="$(ssh_key)"
+    FROM="$(ssh_from)"
+    az bicep build --file "$TEMPLATE" --outfile "$BUILT"
+    python3 - "$PARAMS" "$GIVEN" "$KEY" "$FROM" "$(budget_start)" <<'PY'
+import json
+import sys
+
+source, target, key, ssh_from, budget_start = sys.argv[1:6]
+with open(source, encoding="utf-8") as handle:
+    document = json.load(handle)
+document["parameters"]["sshPublicKey"] = {"value": key}
+document["parameters"]["sshSource"] = {"value": ssh_from}
+if budget_start:
+    document["parameters"]["budgetStartDate"] = {"value": budget_start}
+with open(target, "w", encoding="utf-8") as handle:
+    json.dump(document, handle, indent=2)
+PY
+    az deployment sub what-if --subscription "$ACCOUNT" --name "$NAME" --location "$LOCATION" \
+      --template-file "$BUILT" --parameters "@$GIVEN"
+    printf '%s\n%s\n' "$ACCOUNT" plan >"$PLANNED"
     echo
-    if [[ "$MODE" == destroy ]]; then
-      echo "deploy: nothing was changed. This plan REMOVES the host and the mail stored on it."
-      echo "deploy: remove the domain's MX record and the mail.${DOMAIN} A record first: the address"
-      echo "        goes back to the cloud, and whoever is given it next would receive the domain's mail."
-    else
-      echo "deploy: nothing was changed. SSH would be allowed from ${TF_VAR_ssh_source}."
-    fi
-    echo "deploy: to apply exactly this plan: $0 --apply"
+    echo "deploy: nothing was changed. SSH would be allowed from ${FROM}."
+    echo "deploy: to deploy exactly this plan: $0 --apply"
+    ;;
+  destroy)
+    account
+    mkdir -p "$STATE_DIR"
+    rm -f "$BUILT" "$GIVEN" "$PLANNED"
+    az group show --subscription "$ACCOUNT" --name "$RG" --output none 2>/dev/null || die "there is no resource group ${RG} in this subscription: nothing to remove"
+    echo "The resource group ${RG} and everything in it would be DELETED:"
+    az resource list --subscription "$ACCOUNT" --resource-group "$RG" --query '[].{name:name, type:type}' --output table
+    printf '%s\n%s\n' "$ACCOUNT" destroy >"$PLANNED"
+    echo
+    echo "deploy: nothing was changed. This plan REMOVES the host, its budget and the mail stored on it."
+    echo "deploy: remove the domain's MX record and the mail.${DOMAIN} A record first: the address"
+    echo "        goes back to Azure, and whoever is given it next would receive the domain's mail."
+    echo "deploy: to carry it out: $0 --apply"
     ;;
   apply)
     account
-    [[ -f "$PLAN" && -s "$PLANNED_FOR" ]] || die "no saved plan; run '$0' first and read it"
-    # A plan made before the last edit describes a change nobody has read.
-    newer="$(find "$DIR" "$HERE/modules" -type f -newer "$PLAN" -print -quit)"
-    [[ -z "$newer" ]] || die "$newer changed after the plan was made; run '$0' again and read the new plan"
-    planned_account="$(sed -n 1p "$PLANNED_FOR")"
-    planned_mode="$(sed -n 2p "$PLANNED_FOR")"
-    [[ "$ACCOUNT" == "$planned_account" ]] || die "the saved plan is for another account than the one signed in now; run '$0' again and read the new plan"
-    # A saved plan carries the values it was planned with, and OpenTofu refuses
-    # it when the environment gives a different one, so an apply passes none.
-    env -u TF_VAR_ssh_public_key -u TF_VAR_ssh_source "$TOOL" -chdir="$DIR" apply -input=false "$PLAN"
-    rm -f "$PLAN" "$PLANNED_FOR"
+    [[ -s "$PLANNED" ]] || die "no saved plan; run '$0' first and read it"
+    planned_account="$(sed -n 1p "$PLANNED")"
+    planned_mode="$(sed -n 2p "$PLANNED")"
+    [[ "$ACCOUNT" == "$planned_account" ]] || die "the saved plan is for another subscription than the one signed in now; run '$0' again and read the new plan"
     if [[ "$planned_mode" == destroy ]]; then
+      az group delete --subscription "$ACCOUNT" --name "$RG" --yes
+      rm -f "$PLANNED"
       echo "deploy: the host is gone. If the domain's MX record or the mail.${DOMAIN} A record"
       echo "        still exists, remove it now: the address is no longer yours."
       exit 0
     fi
+    [[ -s "$BUILT" && -s "$GIVEN" ]] || die "the saved plan is incomplete; run '$0' again and read the new plan"
+    # A plan made before the last edit describes a change nobody has read.
+    newer="$(find "$DIR" "$FIRST_BOOT" -type f -newer "$PLANNED" -print -quit)"
+    [[ -z "$newer" ]] || die "$newer changed after the plan was made; run '$0' again and read the new plan"
+    az deployment sub create --subscription "$ACCOUNT" --name "$NAME" --location "$LOCATION" \
+      --template-file "$BUILT" --parameters "@$GIVEN" \
+      --query '{state: properties.provisioningState, address: properties.outputs.publicAddress.value}' --output table
+    rm -f "$BUILT" "$GIVEN" "$PLANNED"
     host
     start_server
     echo

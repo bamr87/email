@@ -38,7 +38,8 @@ docker compose down                       # add -v to delete the stored mail
 - `tests/` — pytest, against real sockets and the real ASGI app.
 - `tools/smoke.py` — the outside-in check CI runs against the built image.
 - `Dockerfile`, `docker-compose.yml` — the image and the one-service stack. `docker-compose.inbound.yml` is the override that opens the internet door.
-- `infra/` — OpenTofu for a host the internet door can run on, and `deploy.sh`, which plans by default ([`infra/README.md`](infra/README.md)). `infra/azure/` is the one root so far; `infra/modules/host/` is the half every cloud shares; `infra/server.env` is the hosted server's settings.
+- `infra/` — a host on Azure the internet door can run on, and `deploy.sh`, which plans by default ([`infra/README.md`](infra/README.md)). `infra/azure/` is the Bicep (`main.bicep` at the subscription's scope, `host.bicep` for what is in the resource group, `parameters.json`); `infra/cloud-init.yml` is the machine's first boot, `infra/host-up.sh` starts the server on it, and `infra/server.env` is the hosted server's settings.
+- `docs/ARCHITECTURE.md` — the server's parts, the host on Azure, what can reach it, and how a message and a deployment travel.
 
 ## Conventions
 
@@ -48,7 +49,7 @@ docker compose down                       # add -v to delete the stored mail
 - **Malformed mail is stored, not refused by a crash.** Nothing in `message.py` may raise on input that arrived over SMTP.
 - **A caller's mistake is a `MailError`** (HTTP 422, an MCP `ToolError`, an SMTP 5xx); a missing message is `NotFound`. Any other exception is a bug and is reported as one.
 - **The package is not named `email`**: that would shadow the standard library module it depends on.
-- **Infrastructure is OpenTofu, and an agent never applies it.** `infra/deploy.sh` with no option plans and changes nothing. `--apply`, `--update` and `--destroy` change someone's cloud account and what they pay: they are the owner's to run. Every provider root keeps the interface in `infra/README.md` (`tests/test_infra.py` holds it), every resource carries the four labels, and no subscription, address or key is written in the repository.
+- **Infrastructure is Bicep, and an agent never deploys it.** `infra/deploy.sh` with no option plans (a what-if) and changes nothing. `--apply`, `--update` and `--destroy` change someone's Azure subscription and what they pay: they are the owner's to run. Every resource carries the fleet's labels, only port 25 is open to the internet (`tests/test_infra.py` holds it, and `host.bicep` fails a deployment that would open SSH to everyone), and no subscription, address or key is written in the repository. A change to the host updates `docs/ARCHITECTURE.md` with it.
 - **Dependencies are always latest:** no pins, no ceilings, no committed lockfile.
 - **Commits:** Conventional Commits (`feat fix docs style refactor test chore perf ci build`). **Branches:** `feature/`, `fix/`, `docs/`, `refactor/`, `test/` or `chore/` off `main`; open a pull request, never push to `main`.
 - **Markdown** is one paragraph per line.
@@ -56,12 +57,8 @@ docker compose down                       # add -v to delete the stored mail
 
 ## Fleet context
 
-A member of the bamr87 fleet, mounted in the hub as the submodule `projects/email` (registry: `_data/projects.yml` in <https://github.com/bamr87/bamr87>). Commit and push here first; the hub bumps its pointer afterwards. CI calls the hub's shared gate (`standard-ci.yml@v2`) and adds one job that builds the image and runs the smoke script. The Python image version in the `Dockerfile` follows the hub's `_data/fleet.yml` `images:`. The hub's governance, release and verification kits have not been seeded here yet.
+A member of the bamr87 fleet, mounted in the hub as the submodule `projects/email` (registry: `_data/projects.yml` in <https://github.com/bamr87/bamr87>). Commit and push here first; the hub bumps its pointer afterwards. CI calls the hub's shared gate (`standard-ci.yml@v2`) and adds two jobs: one builds the image and runs the smoke script, the other compiles the Bicep. The Python image version in the `Dockerfile` follows the hub's `_data/fleet.yml` `images:`. The hub's governance, release and verification kits have not been seeded here yet.
 
 ## Standard deviations
 
-From the hub's constitution § 32 (infrastructure as code), recorded here until the hub's seed kit for it exists:
-
-- § 32.2, three-provider interface: only the Azure root is written. `infra/modules/host/` and the interface in `infra/README.md` are what Google Cloud and AWS roots will be built on.
-- § 32.3, remote state with locking: state is a local file outside the checkout (`~/.local/state/email-infra/`), as the hub's own roots keep theirs.
-- § 32.3, policy checks: CI runs `tofu fmt` and `tofu validate`, and not yet tflint or checkov.
+- **The hub's constitution § 32.2 (new workload infrastructure is OpenTofu, deployable to Google Cloud, AWS and Azure through one interface): the host is Bicep, and Azure only.** The maintainer asked for Bicep on 2026-12-11, and it is what the fleet's other Azure deployments use. Recorded here as § 32.4 asks. The parts of § 32.3 that do not depend on the tool are kept: a plan before any change, no apply in CI, the labels, a cost note and a budget. An OpenTofu version of the same host, with an Azure root only, is in this repository's history (commit `15fc947`).

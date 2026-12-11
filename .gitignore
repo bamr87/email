@@ -21,10 +21,3 @@ dist/
 
 # the mail store of a server run from the checkout
 data/
-
-# OpenTofu: state and plans live outside the checkout (infra/deploy.sh)
-.terraform/
-.terraform.lock.hcl
-*.tfstate
-*.tfstate.*
-*.tfplan
