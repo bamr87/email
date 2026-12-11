@@ -1,0 +1,28 @@
+#cloud-config
+# First boot of the email host: Docker, swap and a cap on container logs.
+# Nothing about the server itself is here. Azure does not let a VM's first-boot
+# data change once the VM exists, so the server (which version, which domain)
+# is put on the host afterwards by deploy.sh, and can change without a new VM.
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - docker-buildx
+  - git
+
+# 1 GiB of memory is enough to run the server and tight for building its image.
+swap:
+  filename: /swapfile
+  size: 1073741824
+  maxsize: 1073741824
+
+write_files:
+  # A public port is probed all day and each refused delivery is a log line.
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "log-driver": "local",
+        "log-opts": { "max-size": "10m", "max-file": "3" }
+      }
