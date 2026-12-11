@@ -164,9 +164,9 @@ No file anywhere records what exists in Azure: Bicep keeps no state, and the scr
 
 ## Sharing bamr87.com with the Harness Console
 
-`bamr87.com` is also to be the address of the production Harness Console: the public view that <https://bamr87.github.io/bamr87> shows today, with a sign-in in front of its tools and the services that run and monitor harness activity. That is a separate project and nothing of it is built here. This design leaves it room in four ways.
+`bamr87.com` is also to be the address of the production Harness Console: the public view that <https://bamr87.github.io/bamr87> shows today, with a sign-in in front of its tools and the services that run and monitor harness activity. It is to be hosted on Azure as well, and its sign-in is to be Microsoft's identity service. That is a separate project and nothing of it is built here. This design leaves it room in four ways.
 
 - **Names.** Mail uses one host name, `mail.bamr87.com`, and the domain's `MX` record. It needs nothing at `bamr87.com` itself or at `www`, which stay free for the console.
-- **Resources.** The host has its own resource group, network and budget and shares nothing. The console can be created, changed or removed without touching mail, and the other way round.
-- **The inbox.** It is reached through SSH because it has no login. A console with a sign-in could put the inbox, the API and MCP behind it, and that would be the way to open them to more than one person. Until something like that exists they stay on loopback.
+- **Resources.** The host has its own resource group, network and budget and shares nothing. The console can be created on Azure beside it, changed or removed without touching mail, and the other way round.
+- **The inbox.** It is reached through SSH because it has no login. The console's sign-in could stand in front of the inbox, the API and MCP, and that would be the way to open them to more than one person. Nobody has decided to. Until something like that exists they stay on loopback.
 - **Sending.** This server never sends, so today nothing legitimate sends as `@bamr87.com`, and DNS could say so. If the console is ever to send mail from the domain, its sender is a different system from this one, and the domain's sender records are decided with it.
