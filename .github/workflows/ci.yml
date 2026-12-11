@@ -52,3 +52,28 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down -v
+
+  # The host's infrastructure (infra/README.md). CI checks that it is well
+  # formed and never plans or applies it: it holds no cloud credential.
+  infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_wrapper: false
+      - name: Format
+        run: tofu fmt -check -recursive -diff infra
+      - name: Initialise and validate each root module
+        run: |
+          set -euo pipefail
+          for dir in infra/*/; do
+            [ -f "${dir}main.tf" ] || continue
+            echo "::group::${dir}"
+            tofu -chdir="$dir" init -backend=false -input=false
+            tofu -chdir="$dir" validate
+            echo "::endgroup::"
+          done
+      - name: Lint the scripts
+        run: shellcheck infra/deploy.sh infra/host-up.sh

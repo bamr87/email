@@ -38,6 +38,7 @@ docker compose down                       # add -v to delete the stored mail
 - `tests/` — pytest, against real sockets and the real ASGI app.
 - `tools/smoke.py` — the outside-in check CI runs against the built image.
 - `Dockerfile`, `docker-compose.yml` — the image and the one-service stack. `docker-compose.inbound.yml` is the override that opens the internet door.
+- `infra/` — OpenTofu for a host the internet door can run on, and `deploy.sh`, which plans by default ([`infra/README.md`](infra/README.md)). `infra/azure/` is the one root so far; `infra/modules/host/` is the half every cloud shares; `infra/server.env` is the hosted server's settings.
 
 ## Conventions
 
@@ -47,6 +48,7 @@ docker compose down                       # add -v to delete the stored mail
 - **Malformed mail is stored, not refused by a crash.** Nothing in `message.py` may raise on input that arrived over SMTP.
 - **A caller's mistake is a `MailError`** (HTTP 422, an MCP `ToolError`, an SMTP 5xx); a missing message is `NotFound`. Any other exception is a bug and is reported as one.
 - **The package is not named `email`**: that would shadow the standard library module it depends on.
+- **Infrastructure is OpenTofu, and an agent never applies it.** `infra/deploy.sh` with no option plans and changes nothing. `--apply`, `--update` and `--destroy` change someone's cloud account and what they pay: they are the owner's to run. Every provider root keeps the interface in `infra/README.md` (`tests/test_infra.py` holds it), every resource carries the four labels, and no subscription, address or key is written in the repository.
 - **Dependencies are always latest:** no pins, no ceilings, no committed lockfile.
 - **Commits:** Conventional Commits (`feat fix docs style refactor test chore perf ci build`). **Branches:** `feature/`, `fix/`, `docs/`, `refactor/`, `test/` or `chore/` off `main`; open a pull request, never push to `main`.
 - **Markdown** is one paragraph per line.
@@ -58,4 +60,8 @@ A member of the bamr87 fleet, mounted in the hub as the submodule `projects/emai
 
 ## Standard deviations
 
-none
+From the hub's constitution § 32 (infrastructure as code), recorded here until the hub's seed kit for it exists:
+
+- § 32.2, three-provider interface: only the Azure root is written. `infra/modules/host/` and the interface in `infra/README.md` are what Google Cloud and AWS roots will be built on.
+- § 32.3, remote state with locking: state is a local file outside the checkout (`~/.local/state/email-infra/`), as the hub's own roots keep theirs.
+- § 32.3, policy checks: CI runs `tofu fmt` and `tofu validate`, and not yet tflint or checkov.
