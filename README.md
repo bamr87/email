@@ -4,6 +4,8 @@ A basic email server that runs locally in Docker, built so that AI agents (Claud
 
 It accepts mail over SMTP, stores it in SQLite, and offers it three ways: MCP tools for agents, a JSON API for anything that speaks HTTP, and a web inbox for people. **It never relays.** Whatever the recipient's domain, a message is stored here and goes nowhere else, so nothing an agent or a misconfigured app sends can reach a real inbox.
 
+Mail can also come in from the internet, for a domain you own, through a separate listener that is [off by default](#receive-mail-from-the-internet).
+
 This is an MVP (v0.1.0). [What is not in it yet](#not-in-the-mvp) is listed below.
 
 ## Quick start
@@ -125,6 +127,38 @@ docker network connect email_default <container>
 
 Django, for example: `EMAIL_HOST=email`, `EMAIL_PORT=1025`, `EMAIL_USE_TLS=False`, and no `EMAIL_HOST_USER`.
 
+## Receive mail from the internet
+
+Off by default. The server has a second SMTP listener, the internet door, that other mail servers (Gmail, for one) can deliver to. It takes mail for the domains you name and refuses every other recipient, so it is neither a relay nor a place for anyone else's mail. Everything else stays where it was: the local SMTP listener, the API, MCP and the web inbox are still published on `127.0.0.1` only.
+
+You need a domain whose DNS you control, and a host with a public IPv4 address that the internet can reach on port 25. Many home connections cannot be reached there, because the provider blocks the port; a small cloud VM can.
+
+1. On that host, start the server with the door open:
+
+   ```bash
+   EMAIL_DOMAIN=example.com docker compose -f docker-compose.yml -f docker-compose.inbound.yml up -d --build
+   ```
+
+2. Add two DNS records to the domain:
+
+   | Type | Name | Value |
+   | --- | --- | --- |
+   | `A` | `mail` | the host's public IPv4 address |
+   | `MX` | `@` | `mail.example.com`, priority `10` |
+
+3. Check that the records have spread (`dig +short MX example.com` prints `10 mail.example.com.`), then send a message to any name at the domain from an outside account. It arrives within a minute or so.
+
+The message lands in that address's mailbox, for example `claude@example.com`, and agents read it like any other (`wait_for_message` with the mailbox `claude`).
+
+What to know before opening it:
+
+- **It only receives.** A reply, or anything else sent from here, still stays on this server. The person who wrote does not get it.
+- **The sender is not verified.** There is no SPF, DKIM or DMARC check yet, so anyone can write any `From`. Never let an agent treat a message as proof of who sent it.
+- **Every name at the domain is a mailbox.** Spam will find it. Retention (`EMAIL_MAX_MESSAGES`) drops the oldest mail first, so a flood can push real messages out; on a small disk, lower it or `EMAIL_MAX_MESSAGE_BYTES`. There is no rate limit yet.
+- **Mail is encrypted on the way in when the sender asks.** The door offers STARTTLS with a certificate in the data volume's `tls/` directory (`cert.pem`, `key.pem`). The server makes a self-signed pair on first start, which is what mail servers accept unless the domain publishes a stricter policy; put your own pair there to replace it.
+- **While the host is down, mail waits at the sender**, which retries for hours to days and then returns it.
+- Each stored message starts with a `Received:` line naming the server that delivered it (`GET /api/messages/{id}/raw`).
+
 ## Configuration
 
 Every setting is an environment variable with a working default; [`.env.example`](.env.example) lists them all. Copy it to `.env` to change one.
@@ -140,6 +174,9 @@ Every setting is an environment variable with a working default; [`.env.example`
 | `EMAIL_MAX_RECIPIENTS` | `100` | Most recipients of one message |
 | `EMAIL_MAX_MESSAGES` | `5000` | Retention: the oldest messages beyond this are dropped |
 | `EMAIL_MAX_WAIT_SECONDS` | `300` | The longest one wait may block |
+| `EMAIL_INBOUND_DOMAINS` | `EMAIL_DOMAIN` | With `docker-compose.inbound.yml`: the domains the internet door takes mail for, comma-separated |
+| `EMAIL_INBOUND_PORT` | `25` | With `docker-compose.inbound.yml`: host port other mail servers connect to |
+| `EMAIL_INBOUND_BIND` | `0.0.0.0` | With `docker-compose.inbound.yml`: host interface that port is published on |
 
 ## How it works
 
@@ -153,7 +190,7 @@ One Python process, one event loop, one SQLite file.
  people ─web inbox /┘     (no relay: delivery is local and final)
 ```
 
-- `src/fleetmail/smtp.py` is the SMTP listener ([aiosmtpd](https://aiosmtpd.aio-libs.org/)). It accepts every recipient.
+- `src/fleetmail/smtp.py` is the SMTP side ([aiosmtpd](https://aiosmtpd.aio-libs.org/)): the local listener, which accepts every recipient, and the internet door, which accepts its own domains only.
 - `src/fleetmail/service.py` is the one place the three front doors meet: deliver, send, reply, list, read, wait.
 - `src/fleetmail/store.py` keeps one row per delivered copy, so a message to three recipients is three rows and read state is per mailbox.
 - `src/fleetmail/app.py` is the HTTP side ([FastAPI](https://fastapi.tiangolo.com/)): the API, the web inbox and the mounted MCP endpoint.
@@ -166,6 +203,7 @@ This is a development server for one machine. Know what it does and does not pro
 
 - **No relay.** There is no code path that opens an outgoing SMTP connection.
 - **No authentication.** Anyone who can reach the ports can read and send all mail. Compose publishes both ports on `127.0.0.1` only; do not publish them on another interface or put the server on a network you do not trust.
+- **One listener is built for the internet, and it is off.** The [internet door](#receive-mail-from-the-internet) is the only port meant to be public. It can only add mail for your own domains: it cannot read, send, or reach the API.
 - **Host check.** The HTTP side refuses a request whose `Host` is not a name it knows (the four built in, plus `EMAIL_ALLOWED_HOSTS`), which stops a web page from reading your mail through DNS rebinding.
 - **Email content is untrusted.** The web inbox shows message text as text; an HTML body is shown only on request, in a sandboxed frame that cannot run scripts or load anything. Attachments are always downloads. MCP results label message content as untrusted data.
 - **Limits.** Message size, recipients per message, stored messages and wait time are all capped (see [Configuration](#configuration)).
@@ -190,7 +228,8 @@ The tests bind free ports the system picks, so they run beside a live server.
 - Authentication and per-agent mailboxes: every caller can read every mailbox.
 - Delivery to the internet. An outgoing relay, if it is ever added, will be off by default and limited to an allowlist.
 - IMAP or POP3, so desktop mail clients can send here but not read from here.
-- TLS and SMTP login.
+- Checking who sent internet mail (SPF, DKIM, DMARC), and spam filtering.
+- A certificate from a public authority for the internet door, and TLS or login on the local listener.
 - Sending attachments through the API or MCP (received attachments can be listed and downloaded).
 - A port allocation in the bamr87 fleet's registry, so `tools/dash dev up email` works from the hub.
 

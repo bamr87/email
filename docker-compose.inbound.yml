@@ -1,0 +1,19 @@
+# The internet door. Off unless this file is added to the command:
+#
+#   EMAIL_DOMAIN=example.com docker compose -f docker-compose.yml -f docker-compose.inbound.yml up -d --build
+#
+# It publishes ONE more port: SMTP for other mail servers, on every interface
+# of the host (port 25, where a domain's MX record sends them). That listener
+# takes mail for EMAIL_INBOUND_DOMAINS (default: EMAIL_DOMAIN) and refuses
+# every other recipient. The web inbox, the API, MCP and the local SMTP sink
+# stay on 127.0.0.1: they have no authentication and must never be public.
+#
+# README, "Receive mail from the internet", has the DNS records.
+
+services:
+  email:
+    environment:
+      EMAIL_INBOUND_LISTEN: 0.0.0.0:2525
+      EMAIL_INBOUND_DOMAINS: ${EMAIL_INBOUND_DOMAINS:-}
+    ports:
+      - "${EMAIL_INBOUND_BIND:-0.0.0.0}:${EMAIL_INBOUND_PORT:-25}:2525"
