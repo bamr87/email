@@ -41,6 +41,33 @@ def test_listen_and_limits_are_read_and_checked():
             Settings.from_env(bad)
 
 
+def test_the_internet_door_is_closed_unless_it_is_given_a_listener():
+    assert Settings.from_env({}).inbound is False
+    # Domains alone open nothing.
+    quiet = Settings.from_env({"EMAIL_INBOUND_DOMAINS": "agents.example"})
+    assert quiet.inbound is False and quiet.inbound_domains == ()
+
+
+def test_the_door_takes_mail_for_the_server_domain_or_the_named_ones():
+    own = Settings.from_env({"EMAIL_INBOUND_LISTEN": "0.0.0.0:2525", "EMAIL_DOMAIN": "Agents.Example"})
+    assert own.inbound is True
+    assert (own.inbound_host, own.inbound_port, own.inbound_domains) == ("0.0.0.0", 2525, ("agents.example",))
+    named = Settings.from_env(
+        {
+            "EMAIL_INBOUND_LISTEN": "0.0.0.0:2525",
+            "EMAIL_INBOUND_DOMAINS": "Agents.Example., mail.agents.example,agents.example",
+        }
+    )
+    assert named.inbound_domains == ("agents.example", "mail.agents.example")
+    assert named.domain == "fleet.test"
+
+
+@pytest.mark.parametrize("domains", ["*", "*.example.com", "localhost", "exa mple.com", "user@example.com"])
+def test_the_door_never_takes_a_wildcard_or_a_malformed_domain(domains):
+    with pytest.raises(ValueError, match="EMAIL_INBOUND_DOMAINS"):
+        Settings.from_env({"EMAIL_INBOUND_LISTEN": "0.0.0.0:2525", "EMAIL_INBOUND_DOMAINS": domains})
+
+
 def test_health_checks_stay_out_of_the_access_log():
     def record(path: str) -> logging.LogRecord:
         args = ("127.0.0.1:5000", "GET", path, "1.1", 200)

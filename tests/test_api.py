@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import smtplib
 import threading
 import time
@@ -32,6 +33,7 @@ def test_healthz_reports_the_running_listener(client):
     health = client.get("/healthz").json()
     assert health["status"] == "ok"
     assert health["relay"] is False
+    assert health["inbound"] is None  # the internet door is closed by default
     assert health["messages"] == 0
     assert health["smtp_port"] > 0
 
@@ -179,6 +181,35 @@ def test_unknown_host_is_refused(settings):
             headers={"Accept": "application/json, text/event-stream"},
         )
         assert refused.status_code in (400, 421)
+
+
+def test_an_open_internet_door_runs_beside_the_local_listener(settings):
+    open_door = dataclasses.replace(
+        settings, inbound_host="127.0.0.1", inbound_port=0, inbound_domains=("agents.example",)
+    )
+    with TestClient(create_app(open_door), base_url=BASE) as client:
+        health = client.get("/healthz").json()
+        door = health["inbound"]
+        assert door["domains"] == ["agents.example"] and door["port"] not in (0, health["smtp_port"])
+        assert health["relay"] is False
+
+        # The door: mail for the domain is stored, mail for any other is refused.
+        with smtplib.SMTP("127.0.0.1", door["port"], timeout=5) as smtp:
+            refused = smtp.sendmail(
+                "someone@sender.example",
+                ["claude@agents.example", "victim@gmail.com"],
+                b"Subject: from the internet\r\n\r\nhello\r\n",
+            )
+        assert list(refused) == ["victim@gmail.com"] and refused["victim@gmail.com"][0] == 550
+
+        # The local listener beside it is still a sink for every address.
+        with smtplib.SMTP("127.0.0.1", health["smtp_port"], timeout=5) as smtp:
+            assert smtp.sendmail("app@shop.example", ["victim@gmail.com"], b"Subject: local\r\n\r\nhi\r\n") == {}
+
+        boxes = {box["address"]: box["total"] for box in client.get("/api/mailboxes").json()["mailboxes"]}
+        assert boxes == {"claude@agents.example": 1, "victim@gmail.com": 1}
+        local_only = client.get("/api/messages", params={"mailbox": "victim@gmail.com"}).json()["messages"]
+        assert [m["subject"] for m in local_only] == ["local"]
 
 
 def test_openapi_describes_the_api(client):
