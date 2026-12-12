@@ -7,7 +7,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_ALLOWED_HOSTS = ("localhost", "127.0.0.1", "[::1]", "email", "host.docker.internal")
+# Always answered: loopback (the container's own health check asks there), the
+# compose service name and Docker's name for the host.
+DEFAULT_ALLOWED_HOSTS = ("localhost", "127.0.0.1", "email", "host.docker.internal")
 
 
 def _listen(value: str, name: str) -> tuple[str, int]:
@@ -48,7 +50,7 @@ class Settings:
     max_wait_seconds: int = 300
     # Host names the HTTP side answers to. A request for any other Host is
     # refused, which stops a web page from reading mail through DNS rebinding.
-    # ("*",) switches the check off.
+    # EMAIL_ALLOWED_HOSTS adds names to the defaults; ("*",) switches the check off.
     allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
 
     @property
@@ -64,7 +66,8 @@ class Settings:
         env = os.environ if env is None else env
         smtp_host, smtp_port = _listen(env.get("EMAIL_SMTP_LISTEN", "127.0.0.1:1025"), "EMAIL_SMTP_LISTEN")
         http_host, http_port = _listen(env.get("EMAIL_HTTP_LISTEN", "127.0.0.1:8025"), "EMAIL_HTTP_LISTEN")
-        hosts = tuple(h.strip() for h in env.get("EMAIL_ALLOWED_HOSTS", "").split(",") if h.strip())
+        extra = [h.strip().lower() for h in env.get("EMAIL_ALLOWED_HOSTS", "").split(",") if h.strip()]
+        hosts = ("*",) if "*" in extra else tuple(dict.fromkeys((*DEFAULT_ALLOWED_HOSTS, *extra)))
         domain = env.get("EMAIL_DOMAIN", "").strip().lower() or cls.domain
         return cls(
             domain=domain,
@@ -78,5 +81,5 @@ class Settings:
             max_recipients=_positive(env, "EMAIL_MAX_RECIPIENTS", cls.max_recipients),
             max_messages=_positive(env, "EMAIL_MAX_MESSAGES", cls.max_messages),
             max_wait_seconds=_positive(env, "EMAIL_MAX_WAIT_SECONDS", cls.max_wait_seconds),
-            allowed_hosts=hosts or DEFAULT_ALLOWED_HOSTS,
+            allowed_hosts=hosts,
         )
