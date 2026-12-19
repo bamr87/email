@@ -19,21 +19,27 @@ def _probe_host(host: str) -> str:
     return "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
 
 
+def _banner(host: str, port: int) -> str:
+    with socket.create_connection((_probe_host(host), port), timeout=3) as smtp:
+        smtp.settimeout(3)
+        return smtp.recv(256).decode("ascii", errors="replace").strip()
+
+
 def healthcheck(settings: Settings) -> int:
-    """Exit status 0 when both the HTTP side and the SMTP listener answer."""
+    """Exit status 0 when the HTTP side and every SMTP listener answer."""
     url = f"http://{_probe_host(settings.http_host)}:{settings.http_port}/healthz"
     request = urllib.request.Request(url, headers={"Host": f"localhost:{settings.http_port}"})
     try:
         with urllib.request.urlopen(request, timeout=3) as response:
             status = json.load(response).get("status")
-        with socket.create_connection((_probe_host(settings.smtp_host), settings.smtp_port), timeout=3) as smtp:
-            smtp.settimeout(3)
-            banner = smtp.recv(256).decode("ascii", errors="replace")
+        banners = {"smtp": _banner(settings.smtp_host, settings.smtp_port)}
+        if settings.inbound:
+            banners["inbound"] = _banner(settings.inbound_host, settings.inbound_port)
     except (OSError, ValueError, urllib.error.URLError) as error:
         print(f"unhealthy: {error}", file=sys.stderr)
         return 1
-    if status != "ok" or not banner.startswith("220"):
-        print(f"unhealthy: http status={status!r}, smtp banner={banner.strip()!r}", file=sys.stderr)
+    if status != "ok" or not all(banner.startswith("220") for banner in banners.values()):
+        print(f"unhealthy: http status={status!r}, banners={banners!r}", file=sys.stderr)
         return 1
     print("healthy")
     return 0
@@ -80,6 +86,11 @@ def main(argv: list[str] | None = None) -> int:
         "fleetmail %s: SMTP on %s:%d, HTTP on %s:%d (web inbox /, API /api, MCP /mcp), domain %s, no relay",
         __version__, settings.smtp_host, settings.smtp_port, settings.http_host, settings.http_port, settings.domain,
     )  # fmt: skip
+    if settings.inbound:
+        logging.getLogger("fleetmail").warning(
+            "the internet door is OPEN: SMTP on %s:%d takes mail for %s from any mail server",
+            settings.inbound_host, settings.inbound_port, ", ".join(settings.inbound_domains),
+        )  # fmt: skip
     _quiet_logs()
     uvicorn.run(
         create_app(settings),

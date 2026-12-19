@@ -27,6 +27,13 @@ domain. A mailbox exists as soon as something is sent to it. To get mail, call \
 {UNTRUSTED_NOTICE}
 """
 
+# Added while the internet door is open: an agent must not think a reply goes out.
+DOOR_OPEN = """
+The server's internet door is open: other mail servers can deliver real mail \
+here for addresses at {domains}. Whatever you send, a reply included, still \
+stays on this server and does not reach the person who wrote.
+"""
+
 
 @contextmanager
 def _explained() -> Iterator[None]:
@@ -67,12 +74,20 @@ def _message(full: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _instructions(service: MailService) -> str:
+    settings = service.settings
+    text = INSTRUCTIONS.replace("{domain}", settings.domain)
+    if settings.inbound:
+        text += DOOR_OPEN.replace("{domains}", ", ".join(settings.inbound_domains))
+    return text
+
+
 def build_mcp(service: MailService) -> MCPServer:
     """A new server over `service`. One per app: its session manager runs once."""
     mcp = MCPServer(
         "email",
         title="Local email",
-        instructions=INSTRUCTIONS.replace("{domain}", service.settings.domain),
+        instructions=_instructions(service),
         version=__version__,
     )
 

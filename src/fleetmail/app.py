@@ -21,7 +21,7 @@ from .config import Settings
 from .mcp_server import build_mcp
 from .message import MailError
 from .service import MailService, NotFound
-from .smtp import bound_port, start_smtp, stop_smtp
+from .smtp import bound_port, door_tls, start_smtp, stop_smtp
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
@@ -85,15 +85,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        smtp = await start_smtp(service, settings.smtp_host, settings.smtp_port)
-        app.state.smtp_port = bound_port(smtp)
+        listeners = []
         try:
+            listeners.append(await start_smtp(service, settings.smtp_host, settings.smtp_port))
+            app.state.smtp_port = bound_port(listeners[0])
+            if settings.inbound:
+                tls = door_tls(settings)
+                door = await start_smtp(
+                    service,
+                    settings.inbound_host,
+                    settings.inbound_port,
+                    accept_domains=settings.inbound_domains,
+                    tls=tls,
+                )
+                listeners.append(door)
+                app.state.inbound = {
+                    "port": bound_port(door),
+                    "domains": list(settings.inbound_domains),
+                    "starttls": tls is not None,
+                }
             # A mounted app's own lifespan never runs, so the MCP session
             # manager is entered here.
             async with mcp.session_manager.run():
                 yield
         finally:
-            await stop_smtp(smtp)
+            for listener in listeners:
+                await stop_smtp(listener)
             service.store.close()
 
     app = FastAPI(
@@ -105,6 +122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.service = service
     app.state.settings = settings
     app.state.smtp_port = settings.smtp_port
+    app.state.inbound = None
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts), www_redirect=False)
 
     @app.exception_handler(NotFound)
@@ -127,6 +145,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "smtp_port": app.state.smtp_port,
             "messages": service.store.count(),
             "relay": False,
+            # The internet door: null while it is closed (the default).
+            "inbound": app.state.inbound,
         }
 
     # -- mailboxes and messages -----------------------------------------------

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 
 from fastapi.testclient import TestClient
 from mcp import Client
@@ -129,3 +130,12 @@ def test_mcp_is_served_over_http_beside_the_api(settings):
         assert called["isError"] is False
         # What the tool did is visible through the API: one server, one store.
         assert client.get("/api/messages").json()["messages"][0]["subject"] == "over http"
+
+
+def test_an_agent_is_told_when_real_mail_can_arrive_and_that_replies_stay_here(service: MailService, settings):
+    assert "internet door" not in build_mcp(service).instructions
+
+    open_door = dataclasses.replace(settings, inbound_host="127.0.0.1", inbound_domains=("agents.example",))
+    instructions = build_mcp(MailService(open_door, service.store)).instructions
+    assert "internet door is open" in instructions and "agents.example" in instructions
+    assert "does not reach the person who wrote" in instructions
